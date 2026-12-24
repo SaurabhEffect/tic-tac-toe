@@ -1,11 +1,12 @@
 // Game History Manager Module - Handles game history logging and export
 
 import { sanitizePlayerName } from "./playerManager.js";
+import { replayMoves } from "./gameLogic.js";
+import { findLayout, LEVELS, GAME_MODES } from "./config.js";
 
 const HISTORY_STORAGE_KEY = "tictactoe_gameHistory";
 const MAX_HISTORY_ENTRIES = 10;
 
-// Generic short-string coercion for values loaded from untrusted storage.
 function safeText(value, maxLen = 40) {
   if (typeof value !== "string") return "";
   let out = "";
@@ -17,18 +18,27 @@ function safeText(value, maxLen = 40) {
   return out.slice(0, maxLen);
 }
 
-function safeBoard(board) {
-  if (!Array.isArray(board) || board.length !== 9) return null;
-  return board.map((cell) => (cell === "X" || cell === "O" ? cell : ""));
+function safeBoard(board, layout) {
+  if (!Array.isArray(board) || board.length !== layout.initial.length) return null;
+  return layout.initial.map((tile, i) => {
+    if (tile === null) return null;
+    return board[i] === "X" || board[i] === "O" ? board[i] : "";
+  });
 }
 
-// Rebuild a single history entry from untrusted storage: whitelist fields,
-// enforce types, sanitize the player-controlled strings.
+function safeMoves(moves, finalBoard, layout) {
+  const replay = replayMoves(layout, moves);
+  if (!finalBoard || !replay?.result || replay.board.some((mark,i) => mark !== finalBoard[i])) return null;
+  return moves.slice();
+}
+
 function sanitizeHistoryEntry(entry) {
   if (!entry || typeof entry !== "object") return null;
   const result = entry.result === "draw" ? "draw" : "win";
   const winner = entry.winner === "X" || entry.winner === "O" ? entry.winner : null;
   const id = Number.isFinite(Number(entry.id)) ? Number(entry.id) : 0;
+  const layout = findLayout(entry.level) ?? LEVELS[0];
+  const board = safeBoard(entry.board, layout);
   return {
     id,
     timestamp: safeText(entry.timestamp, 40),
@@ -37,7 +47,10 @@ function sanitizeHistoryEntry(entry) {
     winnerName: sanitizePlayerName(entry.winnerName) || "Draw",
     playerX: sanitizePlayerName(entry.playerX) || "Player X",
     playerO: sanitizePlayerName(entry.playerO) || "Player O",
-    board: safeBoard(entry.board),
+    level: layout.number,
+    mode: Object.values(GAME_MODES).includes(entry.mode) ? entry.mode : null,
+    board,
+    moves: safeMoves(entry.moves, board, layout),
     date: safeText(entry.date, 40),
     time: safeText(entry.time, 40),
   };
@@ -76,7 +89,10 @@ export class GameHistoryManager {
     winner,
     playerXName,
     playerOName,
-    finalBoard = null
+    finalBoard = null,
+    moves = null,
+    layout = LEVELS[0],
+    mode = null
   ) {
     const safeX = sanitizePlayerName(playerXName) || "Player X";
     const safeO = sanitizePlayerName(playerOName) || "Player O";
@@ -88,7 +104,10 @@ export class GameHistoryManager {
       winnerName: this.getWinnerDisplayName(winner, safeX, safeO),
       playerX: safeX,
       playerO: safeO,
-      board: safeBoard(finalBoard),
+      level: layout.number,
+      mode,
+      board: safeBoard(finalBoard, layout),
+      moves: safeMoves(moves, finalBoard, layout),
       date: new Date().toLocaleDateString(),
       time: new Date().toLocaleTimeString(),
     };
@@ -133,6 +152,15 @@ export class GameHistoryManager {
         winner: game.winnerName,
         playerX: game.playerX,
         playerO: game.playerO,
+        mode: game.mode,
+        level: game.mode === GAME_MODES.AI ? game.level : null,
+        layout: findLayout(game.level).name,
+        target: findLayout(game.level).target,
+        direction: findLayout(game.level).rule,
+        goldTiles: findLayout(game.level).gold,
+        goldRequired: findLayout(game.level).goldRequired,
+        board: game.board,
+        moves: game.moves,
       })),
     };
 

@@ -1,146 +1,93 @@
-// Implements AI decision-making logic
+import { LEVELS } from "./config.js";
+import { checkGameResult } from "./gameLogic.js";
 
-import { gameState } from "./gameState.js";
-import { WINNING_COMBINATIONS, GAME_CONFIG } from "./config.js";
+const other = mark => mark === "X" ? "O" : "X";
+const pick = options => options[Math.floor(Math.random() * options.length)];
 
-function getEmptyCells(board) {
-  const emptyCells = [];
-  for (let i = 0; i < board.length; i++) {
-    if (board[i] === "") {
-      emptyCells.push(i);
+function available(board) {
+  return board.flatMap((mark,i) => mark === "" ? [i] : []);
+}
+
+function classicScore(board, turn, depth, alpha, beta) {
+  const result = checkGameResult(board);
+  if (result) {
+    if (!result.player) return 0;
+    return depth - 10;
+  }
+  for (const index of available(board)) {
+    board[index] = turn;
+    const score = -classicScore(board, other(turn), depth+1, -beta, -alpha);
+    board[index] = "";
+    alpha = Math.max(alpha, score);
+    if (alpha >= beta) break;
+  }
+  return alpha;
+}
+
+function candidates(board, turn, layout, lookAhead) {
+  const options = available(board).map(i => ({i, win:false, block:false, score:0}));
+  for (const option of options) {
+    const finishes = new Set();
+    const dangers = new Set();
+    for (const line of layout.lines) {
+      if (!line.includes(option.i)) continue;
+      let ours = 0, theirs = 0, spare;
+      for (const index of line) {
+        if (index === option.i) continue;
+        if (board[index] === "") spare = index;
+        else if (board[index] === turn) ours++;
+        else theirs++;
+      }
+      if (ours && theirs) continue;
+      if (ours === layout.target - 1) option.win = true;
+      if (theirs === layout.target - 1) option.block = true;
+      if (ours === layout.target - 2) finishes.add(spare);
+      if (theirs === layout.target - 2) dangers.add(spare);
+      option.score += 8 ** (ours + theirs) * (theirs ? .85 : 1);
+    }
+    if (lookAhead) {
+      if (finishes.size > 1) option.score += 5000;
+      if (dangers.size > 1) option.score += 2400;
     }
   }
-  return emptyCells;
+  return options.sort((a,b) => Number(b.win)-Number(a.win) || Number(b.block)-Number(a.block) || b.score-a.score);
 }
 
-function checkWinner(board, player) {
-  for (const combination of WINNING_COMBINATIONS) {
-    const [a, b, c] = combination;
-    if (board[a] === player && board[b] === player && board[c] === player) {
-      return true;
+export function bestMove(position, player, layout = LEVELS[0]) {
+  if (checkGameResult(position,layout)) return null;
+  if (layout.size !== 3) return candidates(position, player, layout, true)[0].i;
+  if (position.every(tile => !tile)) return 4;
+  const board = position.slice();
+  let best = -Infinity;
+  let move = null;
+  for (const index of available(board)) {
+    board[index] = player;
+    const score = -classicScore(board, other(player), 0, -Infinity, Infinity);
+    board[index] = "";
+    if (score > best) {
+      best = score;
+      move = index;
     }
   }
-  return false;
+  return move;
 }
 
-function findWinningMove(board, player) {
-  for (const combination of WINNING_COMBINATIONS) {
-    const [a, b, c] = combination;
-    if (board[a] === player && board[b] === player && board[c] === "") return c;
-    if (board[a] === player && board[c] === player && board[b] === "") return b;
-    if (board[b] === player && board[c] === player && board[a] === "") return a;
+export function getAIMove(game) {
+  const {layout, board} = game;
+  const stage = layout.number;
+  const moves = candidates(board, "O", layout, stage === 6 || stage >= 16);
+  if (!moves.length) return null;
+  if (moves[0].win) return moves[0].i;
+  if (stage === 1 || (stage === 2 && Math.random() < .35)) return pick(moves).i;
+  if (moves[0].block) return moves[0].i;
+  if (stage === 2) return pick(moves.slice(0, 5)).i;
+  if (stage === 3) return pick(moves.slice(0, 3)).i;
+  if (stage === 4) return pick(moves.slice(0, 2)).i;
+  if (stage === 5) return pick(moves.slice(0, 3)).i;
+  if (stage > 6) {
+    if (moves[0].score >= 5000) return moves[0].i;
+    const choices = layout.target === 3 ? 2 : layout.rule === "axis" ? 5 : 4;
+    return pick(moves.slice(0, choices)).i;
   }
-  return null;
-}
-
-function getEasyAIMove() {
-  const emptyCells = getEmptyCells(gameState.board);
-  if (emptyCells.length === 0) return null;
-  const randomIndex = Math.floor(Math.random() * emptyCells.length);
-  return emptyCells[randomIndex];
-}
-
-function getMediumAIMove() {
-  const { X, O } = GAME_CONFIG.PLAYERS;
-  const board = gameState.board;
-
-  const aiWinMove = findWinningMove(board, O);
-  if (aiWinMove !== null) return aiWinMove;
-
-  const playerWinMove = findWinningMove(board, X);
-  if (playerWinMove !== null) return playerWinMove;
-
-  if (board[4] === "") return 4;
-
-  const corners = [0, 2, 6, 8];
-  const emptyCorners = corners.filter((idx) => board[idx] === "");
-  if (emptyCorners.length > 0) {
-    return emptyCorners[Math.floor(Math.random() * emptyCorners.length)];
-  }
-
-  const edges = [1, 3, 5, 7];
-  const emptyEdges = edges.filter((idx) => board[idx] === "");
-  if (emptyEdges.length > 0) {
-    return emptyEdges[Math.floor(Math.random() * emptyEdges.length)];
-  }
-
-  return getEasyAIMove();
-}
-
-const AI_PLAYER = GAME_CONFIG.PLAYERS.O;
-const HUMAN_PLAYER = GAME_CONFIG.PLAYERS.X;
-
-function minimax(board, depth, isMaximizing, alpha, beta) {
-  if (checkWinner(board, HUMAN_PLAYER)) {
-    return -10 + depth;
-  }
-
-  if (checkWinner(board, AI_PLAYER)) {
-    return 10 - depth;
-  }
-
-  if (getEmptyCells(board).length === 0) {
-    return 0;
-  }
-
-  if (isMaximizing) {
-    let bestScore = -Infinity;
-    const moves = getEmptyCells(board);
-    for (const move of moves) {
-      board[move] = AI_PLAYER;
-      let score = minimax(board, depth + 1, false, alpha, beta);
-      board[move] = "";
-      bestScore = Math.max(bestScore, score);
-      alpha = Math.max(alpha, bestScore);
-      if (beta <= alpha) break;
-    }
-    return bestScore;
-  } else {
-    let bestScore = Infinity;
-    const moves = getEmptyCells(board);
-    for (const move of moves) {
-      board[move] = HUMAN_PLAYER;
-      let score = minimax(board, depth + 1, true, alpha, beta);
-      board[move] = "";
-      bestScore = Math.min(bestScore, score);
-      beta = Math.min(beta, bestScore);
-      if (beta <= alpha) break;
-    }
-    return bestScore;
-  }
-}
-
-function getHardAIMove() {
-  let bestScore = -Infinity;
-  let bestMove = null;
-  const board = [...gameState.board];
-  const moves = getEmptyCells(board);
-
-  if (moves.length === 9) {
-    return 4;
-  }
-
-  for (const move of moves) {
-    board[move] = AI_PLAYER;
-    let score = minimax(board, 0, false, -Infinity, Infinity);
-    board[move] = "";
-    if (score > bestScore) {
-      bestScore = score;
-      bestMove = move;
-    }
-  }
-  return bestMove;
-}
-
-export function getAIMove(difficulty) {
-  switch (difficulty) {
-    case "hard":
-      return getHardAIMove();
-    case "medium":
-      return getMediumAIMove();
-    case "easy":
-      return getEasyAIMove();
-    default:
-      return getEasyAIMove();
-  }
+  return pick(moves.filter(m => m.score === moves[0].score)).i;
 }

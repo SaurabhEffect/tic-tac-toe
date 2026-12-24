@@ -1,108 +1,42 @@
-// Sound Manager Module: Handles all audio functionality using Web Audio API
-
-import { SOUND_CONFIG } from "./config.js";
 import { gameState } from "./gameState.js";
 
-let audioContext = null;
-try {
-  const AudioCtx = window.AudioContext || window.webkitAudioContext;
-  if (AudioCtx) audioContext = new AudioCtx();
-} catch (err) {
-  console.warn("Web Audio unavailable; sound disabled:", err);
-  audioContext = null;
-}
+let context;
+let master;
 
-let audioContextResumed = false;
-function ensureAudioContext() {
-  if (!audioContext) return;
-  if (!audioContextResumed && audioContext.state === "suspended") {
-    audioContext
-      .resume()
-      .then(() => {
-        audioContextResumed = true;
-      })
-      .catch((err) => {
-        console.warn("Failed to resume AudioContext:", err);
-      });
-  }
-}
-
-function playSound(frequency, duration, type = "sine") {
-  if (!gameState.soundEnabled) return;
-  if (!audioContext) return;
-
-  ensureAudioContext();
-  if (audioContext.state !== "running") {
-    return;
-  }
-
-  const oscillator = audioContext.createOscillator();
-  const gainNode = audioContext.createGain();
-
+function play(notes, wave = "sine") {
+  if (!gameState.soundEnabled || !window.AudioContext) return;
   try {
-    oscillator.connect(gainNode);
-    gainNode.connect(audioContext.destination);
-
-    oscillator.frequency.value = frequency;
-    oscillator.type = type;
-
-    gainNode.gain.setValueAtTime(SOUND_CONFIG.VOLUME, audioContext.currentTime);
-    gainNode.gain.exponentialRampToValueAtTime(
-      0.01,
-      audioContext.currentTime + duration
-    );
-
-    oscillator.start(audioContext.currentTime);
-    oscillator.stop(audioContext.currentTime + duration);
-  } catch (err) {
-    console.warn("Failed to play sound:", err);
+    if (!context) {
+      context = new AudioContext();
+      master = context.createGain();
+      master.connect(context.destination);
+    }
+    if (context.state === "suspended") context.resume().catch(() => {});
+    master.gain.value = 0.12;
+    notes.forEach((frequency, index) => {
+      const start = context.currentTime + index * 0.085;
+      const tone = context.createOscillator();
+      const envelope = context.createGain();
+      tone.type = wave;
+      tone.frequency.value = frequency;
+      envelope.gain.setValueAtTime(.001, start);
+      envelope.gain.exponentialRampToValueAtTime(1, start + .008);
+      envelope.gain.exponentialRampToValueAtTime(.001, start + .25);
+      tone.connect(envelope).connect(master);
+      tone.start(start);
+      tone.stop(start + .26);
+    });
+  } catch (error) {
+    console.warn("Audio unavailable", error);
   }
 }
 
 export const sounds = {
-  move: () => {
-    playSound(
-      SOUND_CONFIG.FREQUENCIES.MOVE,
-      SOUND_CONFIG.DURATIONS.MOVE,
-      SOUND_CONFIG.WAVE_TYPES.MOVE
-    );
-  },
-
-  win: () => {
-    playSound(
-      SOUND_CONFIG.FREQUENCIES.WIN_NOTE_1,
-      SOUND_CONFIG.DURATIONS.WIN_NOTE_1,
-      SOUND_CONFIG.WAVE_TYPES.WIN
-    );
-    setTimeout(() => {
-      playSound(
-        SOUND_CONFIG.FREQUENCIES.WIN_NOTE_2,
-        SOUND_CONFIG.DURATIONS.WIN_NOTE_2,
-        SOUND_CONFIG.WAVE_TYPES.WIN
-      );
-    }, SOUND_CONFIG.WIN_DELAY.NOTE_2);
-    setTimeout(() => {
-      playSound(
-        SOUND_CONFIG.FREQUENCIES.WIN_NOTE_3,
-        SOUND_CONFIG.DURATIONS.WIN_NOTE_3,
-        SOUND_CONFIG.WAVE_TYPES.WIN
-      );
-    }, SOUND_CONFIG.WIN_DELAY.NOTE_3);
-  },
-
-  draw: () => {
-    playSound(
-      SOUND_CONFIG.FREQUENCIES.DRAW,
-      SOUND_CONFIG.DURATIONS.DRAW,
-      SOUND_CONFIG.WAVE_TYPES.DRAW
-    );
-  },
-
-  click: () => {
-    playSound(
-      SOUND_CONFIG.FREQUENCIES.CLICK,
-      SOUND_CONFIG.DURATIONS.CLICK,
-      SOUND_CONFIG.WAVE_TYPES.CLICK
-    );
-  },
+  move: player => play(player === "X" ? [523, 784] : [392, 523], "triangle"),
+  click: () => play([561]),
+  hint: () => play([784, 988]),
+  win: () => play([523,659,784,1047,1319], "triangle"),
+  loss: () => play([392,311,262], "triangle"),
+  draw: () => play([440,392,440]),
+  mute: () => { if (master) master.gain.value = 0; },
 };
