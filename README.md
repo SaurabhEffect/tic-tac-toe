@@ -1,145 +1,91 @@
-# Tic Tac Toe - v3.3
+# Tic Tac Toe • Pixel Arcade
 
-A feature-rich implementation of the classic Tic Tac Toe game with **Hard AI (Minimax Algorithm)**, **difficulty levels**, **alpha-beta pruning optimization**, comprehensive statistics tracking, and complete game history management. Built with modular vanilla JavaScript architecture, professional state management, and production-ready user experience.
+A pixel-art Tic Tac Toe game by Saurabh Chauhan. Play against the CPU or pass the device to a friend. The game runs in the browser, including its artwork and sound effects.
 
-![HTML5](https://img.shields.io/badge/Built%20with-HTML5-E34F26?style=for-the-badge&logo=html5&logoColor=white)
-![CSS3](https://img.shields.io/badge/css3-%231572B6.svg?style=for-the-badge&logo=css3&logoColor=white)
-![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black)
+**Double-click [TicTacToe.html](TicTacToe.html) to play offline.** It includes the font, graphics, scripts and styles. This file works on its own.
 
-![Version](https://img.shields.io/badge/Version-3.3-brightgreen)
-![Architecture](https://img.shields.io/badge/Architecture-Modular-blue)
-![Status](https://img.shields.io/badge/Status-Production_Ready-success)
-![Feature](https://img.shields.io/badge/Feature-Hard_AI_Unbeatable-red)
-![Feature](https://img.shields.io/badge/Feature-Minimax_Algorithm-orange)
-![Feature](https://img.shields.io/badge/Feature-Difficulty_Levels-yellow)
-![Feature](https://img.shields.io/badge/Feature-Web_Audio_API-purple)
-![Feature](https://img.shields.io/badge/Feature-LocalStorage_API-purple)
+![Choose the CPU campaign or play in person](preview.png)
 
----
+## Play a match
 
-## Installation
+Choose **VS CPU** for a 35-level campaign across seven worlds or **In person** to take turns on one device. If you left a game unfinished, use **Resume** on the opening screen.
 
-1. **Download or clone** the repository
-2. **File Structure**:
-   ```
-   tic-tac-toe/
-   ├── index.html              # Main HTML file
-   ├── style.css               # Styling and animations
-   ├── script.js               # Main application controller
-   ├── config.js               # Game constants and configuration
-   ├── gameState.js            # Game state management
-   ├── gameLogic.js            # Core game logic (win detection)
-   ├── domElements.js          # DOM element references
-   ├── soundManager.js         # Audio management
-   ├── uiController.js         # UI updates and rendering
-   ├── storage.js              # LocalStorage operations
-   ├── playerManager.js        # Player name management
-   ├── statisticsManager.js    # Statistics tracking
-   ├── gameHistoryManager.js   # Game history management
-   ├── aiLogic.js              # AI decision making (ENHANCED in v3.2)
-   └── README.md               # Documentation
-   ```
-3. **Run the Game**:
-   - Open `index.html` in any modern web browser
-   - **Note**: Due to ES6 modules, use a local server
-   - **Recommended**: Use Live Server extension or Python HTTP server:
-     ```bash
-     python -m http.server 8000
-     ```
-   - Then visit: `http://localhost:8000`
+X always starts. Tap an empty tile to place your mark. Connect three, four or five marks in an unbroken line. Missing tiles break a line. A full board with no winner is a draw. Each level shows an animated example and a tip. Tap the goal above the board to see the rules again during play.
 
----
+## CPU campaign
 
-## AI System (Enhanced in v3.2)
+Use the arrows to switch worlds. Select any level to preview its board and rules. Win a round to unlock the next level, or retry after a loss or draw. If you already cleared the first six levels, your saved stars carry over and you can start at level 7.
 
-### AI Logic Flow
+| World | Levels | Highlights |
+| --- | --- | --- |
+| Sky Isles | 1–5 | Start with a classic 3×3 square, then try a diamond and boards with gaps. |
+| Ember Ridge | 6–10 | Play on a checkerboard, an hourglass and a 7×7 diamond. Watch for direction restrictions. |
+| Crystal Lake | 11–15 | Claim gold tiles and find paths around a lake or across a bridge. |
+| Aurora Bay | 16–20 | Play on a cross and a star, then connect five for the first time. |
+| Star Summit | 21–25 | Combine gold tiles with direction restrictions, then finish with five in a row through gold. |
+| Sunken City | 26–30 | Work around a whirlpool and connect two gold tiles in a single line. |
+| Golden Dawn | 31–35 | Follow diagonal rays and finish with five in a row through at least two gold tiles. |
 
-```
-Player Makes Move
-    ↓
-Game Checks Win/Draw
-    ↓
-If AI Mode:
-    ├── Get Empty Cells
-    ├── Based on Difficulty:
-    │   ├── Easy: Random Selection
-    │   ├── Medium: Win/Block Logic
-    │   └── Hard: Minimax Evaluation
-    ├── Optional Delay (500ms-1000ms)
-    └── AI Move Executed
-    ↓
-Game Checks Result
-    ↓
-Display Result & Update Stats
+**Connect** allows horizontal, vertical and diagonal lines. **Rows/cols** allows only horizontal and vertical lines. **Diagonal** allows either diagonal direction. One gold square beside the goal means the winning line must include at least one gold tile. Two squares mean it needs at least two. These rules apply to both players.
+
+Each victory earns one star. Skip hints for a second star and avoid undo for another. Replay any unlocked level to improve your best result and collect up to **105 stars**.
+
+![Level 35 in Golden Dawn with an example of a five-tile winning line](campaign.png)
+
+## In-person play and controls
+
+- **In person** offers Easy (3×3 square, connect three), Medium (5×5 diamond, connect three) and Hard (6×6 square, connect four). Use the pencil to change names. Local games earn XP and leave the campaign unchanged.
+- **Hint** highlights a suggested move for the current player. **Undo** takes back the last decision, including the CPU response in solo play.
+- **Restart** clears the board. Only finished rounds count toward scores and XP.
+
+| Key | Action |
+| --- | --- |
+| 1–9 | Play a classic 3×3 square, numbered left to right from the top row |
+| Arrow keys | Move focus between squares |
+| Space or Enter | Play the focused square |
+| H | Show a hint |
+| U | Undo |
+| M | Toggle sound |
+| Escape | Close a dialog or return to the opening screen |
+
+## Progress and replays
+
+Open the trophy or star to see daily quests, badges and progress toward the next rank. Every round earns 10 XP. Beating the CPU earns 10 more XP plus a 20 XP bonus the first time you clear each level. Daily quests award their bonuses automatically and reset at local midnight.
+
+Each 100 XP brings another rank. Choose new character colors in Settings at ranks 2, 3 and 5. Settings also controls sound and reduced motion. The game follows the system motion preference until you override it.
+
+The chart opens session scores, all-time stats and the ten most recent games. Select **Replay** to watch a new match again or step through it. Older records without a move order show their final board. **Export JSON** saves a copy of recent games.
+
+The scores on the board count X and O wins in the current tab across both modes. Streaks and win rate follow X. Settings, progress, statistics, history and unfinished rounds use browser storage. Opening the offline file and visiting a web server can use separate saves. Clearing site data removes saved progress.
+
+## Development
+
+Serve the source files from the project directory to work on the JavaScript modules.
+
+```sh
+python -m http.server 8000 --bind 127.0.0.1
 ```
 
-### Minimax Algorithm Explained
+Open [the local development server](http://127.0.0.1:8000/). Refresh to try source changes.
 
-**Purpose**: Find the mathematically perfect move
+Run the tests with Node.js 24.
 
-**How it works**:
+```sh
+node --test tests/game.test.mjs
+```
 
-1. **Tree Exploration** - Simulates all possible future moves
-2. **Score Assignment**:
-   - AI win = +10
-   - Player win = -10
-   - Draw = 0
-3. **Depth Consideration** - Prefers faster wins/slower losses
-4. **Backward Analysis** - Works backwards from game end
-5. **Optimal Selection** - Chooses move with best guaranteed score
+Rebuild the offline copy after editing the source.
 
-**Why it's unbeatable**: Explores every possible game variation and always chooses the path that guarantees either a win or a draw.
+```sh
+node build.mjs
+```
 
-### Alpha-Beta Pruning Explained
-
-**Purpose**: Make minimax fast enough for real-time play
-
-**How it works**:
-
-1. **Early Termination** - Stops evaluating obviously bad branches
-2. **Best/Worst Case Bounds** - Tracks alpha (best for max) and beta (best for min)
-3. **Branch Elimination** - If current branch can't improve bounds, skip it
-
-**Performance Impact**:
-
-- Without pruning: ~100,000+ states evaluated
-- With pruning: ~2,000-5,000 states evaluated
-- Result: 50x+ faster, same optimal move
-
-**Example**: If AI finds move guaranteeing draw (0) and discovers another move would lose (-10), it stops evaluating the losing move's branches.
-
-### Future AI Enhancements
-
-- Memoization - Cache evaluated positions
-- Adaptive depth limiting - Balance speed vs accuracy
-- Machine learning - Learn from games
-- Network multiplayer - Play online
-
----
-
-## Contributing
-
-1. Fork the repository
-2. Create a feature branch
-3. Follow existing code structure
-4. Add appropriate documentation
-5. Test thoroughly
-6. Submit a pull request
-
----
+The build runs esbuild through npm and may download it the first time. Playing the game requires no install.
 
 ## License
 
-**Personal Project - Free to Use**
+Personal Project — Free to Use
 
-- ✅ Personal use
-- ✅ Educational purposes
-- ✅ Modification allowed
-- ❌ Commercial redistribution
-- ❌ Remove attribution
+Personal use, educational use and modification are allowed. Commercial redistribution and removal of attribution are prohibited.
 
----
-
-**Made with ❤️ by Saurabh Chauhan for strategic gaming with unbeatable Hard AI and comprehensive difficulty selection!**
-
-_Built with vanilla JavaScript - No frameworks, no dependencies, just clean code with perfect minimax AI and persistent preferences._
+Game by Saurabh Chauhan. Jersey 10 by The Soft Type Project Authors is bundled under the [SIL Open Font License](fonts/LICENSE).
