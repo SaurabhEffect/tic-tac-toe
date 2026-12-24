@@ -1,548 +1,274 @@
-// Main Application Entry Point
-// Handles initialization, event listeners, and game flow.
-// Tic Tac Toe Game - v3.2
-
-import {
-  getPlayerNames,
-  savePlayerNames,
-  sanitizePlayerName,
-} from "./playerManager.js";
-
-import {
-  loadSoundPreference,
-  saveSoundPreference,
-  saveGameState,
-  clearGameState,
-  saveDifficultyPreference,
-  loadDifficultyPreference,
-} from "./storage.js";
-
-import {
-  CSS_CLASSES,
-  MESSAGES,
-  GAME_MODES,
-  AI_CONFIG,
-  GAME_CONFIG,
-} from "./config.js";
-
-import { gameState } from "./gameState.js";
-import { getDOMElements, validateDOMElements } from "./domElements.js";
+import { GAME_MODES, LEVELS, findLayout, positionLabel } from "./config.js";
+import { gameState as game } from "./gameState.js";
+import { adjacentCell, checkGameResult } from "./gameLogic.js";
+import { getAIMove, bestMove } from "./aiLogic.js";
+import { loadSettings, saveSettings, restoreRound, saveGameState } from "./storage.js";
+import { getPlayerNames, sanitizePlayerName, savePlayerNames } from "./playerManager.js";
+import { statisticsManager as stats } from "./statisticsManager.js";
+import { gameHistoryManager as history } from "./gameHistoryManager.js";
+import { award, progressToday, rankOf, unlockedLevel } from "./progression.js";
 import { sounds } from "./soundManager.js";
-import { checkGameResult, isValidMove } from "./gameLogic.js";
-
+import { skins } from "./characters.js";
+import { byId, cells, board, setBoard } from "./domElements.js";
+import { renderStats, openRewards, openSettings } from "./panels.js";
+import { showHome, showSetup, showScreen, guide, goalText } from "./menu.js";
 import {
-  updateCellUI,
-  displayDrawResult,
-  showEndGameButtons,
-  hideEndGameButtons,
-  switchScreen,
-  resetCellsUI,
-  disableAllCells,
-  clearStatus,
-  syncSoundButtonUI,
-  syncModeControl,
-  showPlayerModal,
-  hidePlayerModal,
-  preparePlayerModalForAI,
-  preparePlayerModalForTwoPlayer,
+  initArt, applySettings, syncControls, showLevel, render, react,
+  finishEffects, toast, showPanel, confirmAction,
 } from "./uiController.js";
 
-import { statisticsManager } from "./statisticsManager.js";
-import { gameHistoryManager } from "./gameHistoryManager.js";
-import { getAIMove } from "./aiLogic.js";
+const settings = loadSettings();
+const names = getPlayerNames();
+if (["Player", "Player X"].includes(names.X)) names.X = "";
+if (["Computer", "Player O"].includes(names.O)) names.O = "";
+let progress = progressToday();
+let result = null;
+let aiTimer;
+let reduced = settings.reduced;
+let skin = skins[settings.skin]?.level <= rankOf(progress) ? settings.skin : 0;
+game.soundEnabled = settings.sound;
 
-const HAS_WINNER_CLASS = "has-winner";
-const RESULT_CLASS = "result";
+const playing = () => !byId("match").hidden;
+const solo = () => game.gameMode === GAME_MODES.AI;
 
-let elements;
-let previousScreen = null;
-let aiMoveTimeoutId = null;
-let gameGeneration = 0;
+function assignNames() {
+  game.playerNameX = names.X || (solo() ? "You" : "Player X");
+  game.playerNameO = solo() ? "CPU" : names.O || "Player O";
+}
 
-function cancelPendingAIMove() {
-  if (aiMoveTimeoutId !== null) {
-    clearTimeout(aiMoveTimeoutId);
-    aiMoveTimeoutId = null;
+function syncSettings() {
+  saveSettings(game, reduced, skin);
+  applySettings(reduced, skin);
+}
+
+function currentProgress() {
+  if (progress.date !== new Date().toDateString()) progress = progressToday();
+  return progress;
+}
+
+function canCPUPlay() {
+  return playing() && game.isAiTurn() && !document.querySelector("dialog[open]");
+}
+
+function scheduleCPU() {
+  clearTimeout(aiTimer);
+  if (canCPUPlay()) {
+    aiTimer = setTimeout(() => {
+      if (canCPUPlay()) play(getAIMove(game));
+    }, 430 + 48 * Math.min(game.layout.number, 6));
   }
-  gameGeneration++;
 }
 
-function currentDisplayName() {
-  return gameState.currentPlayer === "X"
-    ? gameState.playerNameX
-    : gameState.playerNameO;
+function refresh(lastMove) {
+  render(stats.getSessionStats(), result, lastMove);
+  saveGameState(game);
+  scheduleCPU();
 }
 
-function setTurnDisplay() {
-  elements.currentPlayerDisplay.textContent = currentDisplayName();
-}
-
-function initGame() {
-  cancelPendingAIMove();
-  gameState.startGame();
-  setTurnDisplay();
-  updateLiveScore();
-
-  elements.aiThinking.classList.add(CSS_CLASSES.HIDDEN);
-  elements.gameBoard.classList.remove(CSS_CLASSES.DISABLED);
-  elements.gameBoard.classList.remove(HAS_WINNER_CLASS);
-  elements.gameStatus.classList.remove(RESULT_CLASS);
-
-  const isAi = gameState.gameMode === GAME_MODES.AI;
-  elements.changeDifficultyBtn.classList.toggle(CSS_CLASSES.HIDDEN, !isAi);
-  syncModeControl(elements, gameState);
-}
-
-function handleCellClick(event) {
-  const cell = event.currentTarget;
-  const index = parseInt(cell.dataset.index, 10);
-  if (Number.isNaN(index)) return;
-  if (!gameState.isGameActive) return;
-  if (
-    gameState.gameMode === GAME_MODES.AI &&
-    gameState.currentPlayer === GAME_CONFIG.PLAYERS.O
-  ) {
+function play(index) {
+  if (!game.makeMove(index)) return;
+  const mark = game.currentPlayer;
+  result = checkGameResult(game.board, game.layout);
+  if (!result) {
+    sounds.move(mark);
+    react(mark);
+    game.switchPlayer();
+    refresh(index);
     return;
   }
-  if (!isValidMove(index)) return;
-  makeMove(cell, index);
-  const result = checkGameResult();
+  game.isGameActive = false;
+  const winner = result.player || null;
+  if (!winner) sounds.draw();
+  else if (winner === "O" && solo()) sounds.loss();
+  else sounds.win();
 
-  if (result) {
-    handleGameEnd(result);
-    return;
-  }
-
-  gameState.switchPlayer();
-  setTurnDisplay();
-
-  if (gameState.isAiTurn()) {
-    elements.gameBoard.classList.add(CSS_CLASSES.DISABLED);
-    elements.aiThinking.classList.remove(CSS_CLASSES.HIDDEN);
-    const delay =
-      AI_CONFIG.DELAYS[gameState.aiDifficulty] || AI_CONFIG.DELAYS.easy;
-    const scheduledGen = gameGeneration;
-    aiMoveTimeoutId = setTimeout(() => triggerAIMove(scheduledGen), delay);
-  }
-
-  if (gameState.isGameActive) {
-    saveGameState(gameState);
-  }
+  stats.recordGameResult(result.type, winner);
+  history.addGameToHistory(result.type, winner, game.playerNameX, game.playerNameO,
+    game.board, game.moves, game.layout, game.gameMode);
+  const reward = award(currentProgress(), game, result, stats.getAllTimeStats());
+  result.stars = reward.stars;
+  showLevel(progress);
+  refresh(index);
+  finishEffects(result, reward, progress);
 }
 
-function triggerAIMove(scheduledGen) {
-  aiMoveTimeoutId = null;
-  if (scheduledGen !== gameGeneration) return;
-  if (!gameState.isGameActive || !gameState.isAiTurn()) {
-    elements.aiThinking.classList.add(CSS_CLASSES.HIDDEN);
-    elements.gameBoard.classList.remove(CSS_CLASSES.DISABLED);
-    return;
-  }
-
-  const moveIndex = getAIMove(gameState.aiDifficulty);
-  elements.aiThinking.classList.add(CSS_CLASSES.HIDDEN);
-  elements.gameBoard.classList.remove(CSS_CLASSES.DISABLED);
-
-  if (
-    moveIndex === null ||
-    moveIndex === undefined ||
-    !isValidMove(moveIndex)
-  ) {
-    return;
-  }
-
-  const cell = elements.cells[moveIndex];
-  makeMove(cell, moveIndex);
-  const result = checkGameResult();
-
-  if (result) {
-    handleGameEnd(result);
-    return;
-  }
-
-  gameState.switchPlayer();
-  setTurnDisplay();
-
-  if (gameState.isGameActive) {
-    saveGameState(gameState);
-  }
+function choose(index) {
+  if (playing() && !game.isAiTurn()) play(index);
 }
 
-function makeMove(cell, index) {
-  gameState.makeMove(index);
-  updateCellUI(cell, index);
-  sounds.move();
+function enterMatch() {
+  result = null;
+  assignNames();
+  setBoard(game.layout);
+  syncControls();
+  showScreen("match");
+  refresh();
+  board.querySelector(".cell").focus({preventScroll:true});
 }
 
-function handleGameEnd(result) {
-  gameState.endGame();
-  cancelPendingAIMove();
-
-  elements.aiThinking.classList.add(CSS_CLASSES.HIDDEN);
-  elements.gameBoard.classList.remove(CSS_CLASSES.DISABLED);
-  disableAllCells(elements.cells);
-  elements.gameStatus.classList.add(RESULT_CLASS);
-
-  let gameResult, winner;
-
-  if (result.type === "win") {
-    const winnerName =
-      result.player === "X" ? gameState.playerNameX : gameState.playerNameO;
-    result.combination.forEach((index) => {
-      elements.cells[index].classList.add(CSS_CLASSES.WINNER);
-    });
-    elements.gameBoard.classList.add(HAS_WINNER_CLASS);
-    elements.gameStatus.textContent = `${winnerName} Wins!`;
-    sounds.win();
-    gameResult = "win";
-    winner = result.player;
-  } else {
-    displayDrawResult(elements);
-    sounds.draw();
-    gameResult = "draw";
-    winner = null;
-  }
-
-  statisticsManager.recordGameResult(
-    gameResult,
-    winner,
-    gameState.playerNameX,
-    gameState.playerNameO
-  );
-
-  gameHistoryManager.addGameToHistory(
-    gameResult,
-    winner,
-    gameState.playerNameX,
-    gameState.playerNameO,
-    [...gameState.board]
-  );
-
-  updateLiveScore();
-  showEndGameButtons(elements);
-  clearGameState();
-}
-
-function resetGame() {
-  cancelPendingAIMove();
-  gameState.reset();
-  resetCellsUI(elements.cells);
-  clearStatus(elements);
-  hideEndGameButtons(elements);
-  elements.aiThinking.classList.add(CSS_CLASSES.HIDDEN);
-  elements.gameBoard.classList.remove(CSS_CLASSES.DISABLED);
-  elements.gameBoard.classList.remove(HAS_WINNER_CLASS);
-  clearGameState();
-}
-
-function beginNewGame() {
-  resetGame();
-  initGame();
-}
-
-const PLACEHOLDER_NAMES = {
-  AI_HUMAN: "Player",
-  COMPUTER: "Computer",
-  TWO_PLAYER_X: "Player X",
-  TWO_PLAYER_O: "Player O",
-};
-
-function isPlaceholderName(name) {
-  return (
-    !name ||
-    name === PLACEHOLDER_NAMES.AI_HUMAN ||
-    name === PLACEHOLDER_NAMES.COMPUTER ||
-    name === PLACEHOLDER_NAMES.TWO_PLAYER_X ||
-    name === PLACEHOLDER_NAMES.TWO_PLAYER_O
-  );
-}
-
-function adaptPlayerNamesToMode(isAi) {
-  if (isAi) {
-    gameState.playerNameX = isPlaceholderName(gameState.playerNameX)
-      ? PLACEHOLDER_NAMES.AI_HUMAN
-      : gameState.playerNameX;
-    gameState.playerNameO = PLACEHOLDER_NAMES.COMPUTER;
-    return;
-  }
-
-  gameState.playerNameX = isPlaceholderName(gameState.playerNameX)
-    ? PLACEHOLDER_NAMES.TWO_PLAYER_X
-    : gameState.playerNameX;
-
-  const stored = getPlayerNames();
-  gameState.playerNameO = isPlaceholderName(stored.O)
-    ? PLACEHOLDER_NAMES.TWO_PLAYER_O
-    : stored.O;
-}
-
-function handleModeSwitch(requestedMode) {
-  const isAi = requestedMode === GAME_MODES.AI;
-  const isTwoPlayer = requestedMode === GAME_MODES.TWO_PLAYER;
-  if (!isAi && !isTwoPlayer) {
-    syncModeControl(elements, gameState);
-    return;
-  }
-  if (requestedMode === gameState.gameMode) return;
+function startMatch(mode, layout, resume) {
+  if (mode === GAME_MODES.AI && layout.number > unlockedLevel(progress)) return;
   sounds.click();
-  gameState.setGameMode(requestedMode);
-
-  if (isAi) {
-    gameState.setDifficulty(gameState.aiDifficulty || loadDifficultyPreference());
-  }
-
-  adaptPlayerNamesToMode(isAi);
-  beginNewGame();
-}
-
-function updateLiveScore() {
-  const s = statisticsManager.getSessionStats();
-  const score = elements.liveSessionScore;
-  score.textContent = "";
-
-  const chips = [
-    ["W", s.sessionWins],
-    ["L", s.sessionLosses],
-    ["D", s.sessionDraws],
-  ];
-
-  for (const [label, value] of chips) {
-    const chip = document.createElement("span");
-    chip.className = "sc";
-    chip.append(`${label} `);
-    const strong = document.createElement("b");
-    strong.textContent = String(value);
-    chip.append(strong);
-    score.append(chip);
-  }
-}
-
-function updateStatisticsDisplay() {
-  const stats = statisticsManager.getFormattedStats();
-  elements.sessionWins.textContent = stats.session.wins;
-  elements.sessionLosses.textContent = stats.session.losses;
-  elements.sessionDraws.textContent = stats.session.draws;
-  elements.sessionTotal.textContent = stats.session.total;
-  elements.winPercentage.textContent = `${stats.allTime.winPercentage}%`;
-  elements.totalGames.textContent = stats.allTime.total;
-  elements.currentStreak.textContent = stats.allTime.currentStreak;
-  elements.bestStreak.textContent = stats.allTime.bestStreak;
-}
-
-function updateGameHistoryDisplay() {
-  const history = gameHistoryManager.getFormattedHistory();
-  const list = elements.gameHistoryList;
-  list.textContent = "";
-
-  if (history.length === 0) {
-    const li = document.createElement("li");
-    li.className = "history-item empty";
-    li.textContent = "No games played yet";
-    list.append(li);
-    return;
-  }
-
-  for (const game of history) {
-    const li = document.createElement("li");
-    li.className = "history-item";
-
-    const result = document.createElement("span");
-    result.className = "history-result";
-    result.textContent = game.winner;
-
-    const time = document.createElement("span");
-    time.className = "history-time";
-    time.textContent = `${game.date} ${game.time}`;
-
-    const players = document.createElement("span");
-    players.className = "history-players";
-    players.textContent = game.players;
-
-    li.append(result, time, players);
-    list.append(li);
-  }
-}
-
-function setupEventListeners() {
-  elements.cells.forEach((cell) => {
-    cell.addEventListener("click", handleCellClick);
-  });
-
-  elements.startBtn.addEventListener("click", () => {
-    sounds.click();
-    previousScreen = elements.startScreen;
-    switchScreen(elements.startScreen, elements.modeSelectionScreen);
-  });
-
-  elements.twoPlayerModeBtn.addEventListener("click", () => {
-    sounds.click();
-    gameState.setGameMode(GAME_MODES.TWO_PLAYER);
-    gameState.aiDifficulty = null;
-    preparePlayerModalForTwoPlayer(elements);
-    const names = getPlayerNames();
-    elements.playerXNameInput.value = names.X === "Player X" ? "" : names.X;
-    previousScreen = elements.modeSelectionScreen;
-    showPlayerModal(elements);
-  });
-
-  elements.aiModeBtn.addEventListener("click", () => {
-    sounds.click();
-    gameState.setGameMode(GAME_MODES.AI);
-    previousScreen = elements.modeSelectionScreen;
-    switchScreen(
-      elements.modeSelectionScreen,
-      elements.difficultySelectionScreen
-    );
-  });
-
-  const startAIGame = (difficulty) => {
-    sounds.click();
-    gameState.setDifficulty(difficulty);
-    saveDifficultyPreference(difficulty);
-    preparePlayerModalForAI(elements);
-    const names = getPlayerNames();
-    elements.playerXNameInput.value = names.X === "Player X" ? "" : names.X;
-    previousScreen = elements.difficultySelectionScreen;
-    showPlayerModal(elements);
+  if (resume) return enterMatch();
+  const begin = () => {
+    game.reset(layout, mode);
+    enterMatch();
   };
+  if (game.moves.length && game.isGameActive) {
+    confirmAction("Start a new match?", "This replaces your unfinished round. Your stars, scores and XP will stay.", "Start", begin);
+  } else begin();
+}
 
-  elements.easyModeBtn.addEventListener("click", () => startAIGame("easy"));
-  elements.mediumModeBtn.addEventListener("click", () =>
-    startAIGame("medium")
-  );
-  elements.hardModeBtn.addEventListener("click", () => startAIGame("hard"));
+function home() {
+  sounds.click();
+  clearTimeout(aiTimer);
+  showHome(progress, game, true);
+}
 
-  elements.backToModeBtn.addEventListener("click", () => {
+function setup(mode, initial) {
+  sounds.click();
+  clearTimeout(aiTimer);
+  showSetup(mode, initial, progress, game, startMatch);
+}
+
+function hint() {
+  if (!playing() || game.isAiTurn() || result) return;
+  const index = bestMove(game.board, game.currentPlayer, game.layout);
+  if (index === null) return;
+  game.usedHint = true;
+  saveGameState(game);
+  cells[index].classList.add("hinted");
+  const position = positionLabel(index,game.layout) + (game.layout.gold.includes(index) ? ", gold tile" : "");
+  cells[index].setAttribute("aria-label", "Suggested move, " + position);
+  toast("Try " + position);
+  sounds.hint();
+}
+
+function toggleSound() {
+  game.soundEnabled = !game.soundEnabled;
+  if (game.soundEnabled) sounds.click();
+  else sounds.mute();
+  syncSettings();
+}
+
+function wireControls() {
+  byId("cpuMode").onclick = () => setup(GAME_MODES.AI);
+  byId("localMode").onclick = () => setup(GAME_MODES.TWO_PLAYER);
+  byId("resume").onclick = () => { sounds.click(); enterMatch(); };
+  byId("back").onclick = byId("mode").onclick = home;
+  byId("changeBoard").onclick = () => setup(game.gameMode, game.layout);
+  byId("rulesBtn").onclick = () => {
     sounds.click();
-    switchScreen(
-      elements.difficultySelectionScreen,
-      elements.modeSelectionScreen
-    );
-  });
-
-  elements.startGameBtn.addEventListener("click", () => {
-    sounds.click();
-    const rawX = elements.playerXNameInput.value;
-    const rawO = elements.playerONameInput.value;
-    if (gameState.gameMode === GAME_MODES.AI) {
-      gameState.playerNameX = sanitizePlayerName(rawX) || "Player";
-      gameState.playerNameO = "Computer";
-      savePlayerNames(gameState.playerNameX, "Computer");
-    } else {
-      gameState.playerNameX = sanitizePlayerName(rawX) || "Player X";
-      gameState.playerNameO = sanitizePlayerName(rawO) || "Player O";
-      savePlayerNames(gameState.playerNameX, gameState.playerNameO);
+    guide(byId("guide"), game.layout, solo());
+    byId("guideGoal").textContent = goalText(solo(), game.layout, progress) +
+      (solo() ? " A draw or a loss lets you retry." : "");
+    showPanel("rules", "How to play");
+  };
+  byId("gotIt").onclick = () => byId("panel").close();
+  board.onclick = event => {
+    const button = event.target.closest(".cell");
+    if (button) choose(Number(button.dataset.index));
+  };
+  byId("restart").onclick = () => {
+    if (solo() && result?.player === "X") {
+      const next = findLayout(game.layout.number + 1);
+      return setup(game.gameMode, next ?? LEVELS[0]);
     }
-    hidePlayerModal(elements);
-    switchScreen(previousScreen, elements.gameScreen);
-    beginNewGame();
-  });
-
-  elements.skipNamesBtn.addEventListener("click", () => {
     sounds.click();
-    if (gameState.gameMode === GAME_MODES.AI) {
-      gameState.playerNameX = "Player";
-      gameState.playerNameO = "Computer";
-    } else {
-      gameState.playerNameX = "Player X";
-      gameState.playerNameO = "Player O";
-    }
-    hidePlayerModal(elements);
-    switchScreen(previousScreen, elements.gameScreen);
-    beginNewGame();
-  });
-
-  elements.playAgainBtn.addEventListener("click", () => {
-    sounds.click();
-    beginNewGame();
-  });
-
-  elements.changeDifficultyBtn.addEventListener("click", () => {
-    sounds.click();
-    resetGame();
-    switchScreen(elements.gameScreen, elements.difficultySelectionScreen);
-  });
-
-  elements.statsBtn.addEventListener("click", () => {
-    sounds.click();
-    updateStatisticsDisplay();
-    updateGameHistoryDisplay();
-    switchScreen(elements.startScreen, elements.statsScreen);
-  });
-
-  elements.statsBtnGame.addEventListener("click", () => {
-    sounds.click();
-    updateStatisticsDisplay();
-    updateGameHistoryDisplay();
-    previousScreen = elements.gameScreen;
-    switchScreen(elements.gameScreen, elements.statsScreen);
-  });
-
-  elements.backToMenuBtn.addEventListener("click", () => {
-    sounds.click();
-    if (previousScreen === elements.gameScreen) {
-      switchScreen(elements.statsScreen, elements.gameScreen);
-      previousScreen = null;
-    } else {
-      switchScreen(elements.statsScreen, elements.startScreen);
-    }
-  });
-
-  elements.resetSessionBtn.addEventListener("click", () => {
-    sounds.click();
-    if (confirm("Are you sure you want to reset session statistics?")) {
-      statisticsManager.resetSessionStats();
-      updateStatisticsDisplay();
-      updateLiveScore();
-      alert(MESSAGES.STATS_RESET);
-    }
-  });
-
-  elements.clearHistoryBtn.addEventListener("click", () => {
-    sounds.click();
-    if (confirm("Are you sure you want to clear game history?")) {
-      gameHistoryManager.clearHistory();
-      updateGameHistoryDisplay();
-      alert(MESSAGES.HISTORY_CLEARED);
-    }
-  });
-
-  elements.exportHistoryBtn.addEventListener("click", () => {
-    sounds.click();
-    const success = gameHistoryManager.downloadHistoryAsJSON();
-    alert(success ? MESSAGES.HISTORY_EXPORTED : MESSAGES.EXPORT_ERROR);
-  });
-  
-  elements.modeSwitcher.addEventListener("change", (event) => {
-    handleModeSwitch(event.target.value);
-  });
-
-  elements.soundToggle.addEventListener("click", () => {
-    gameState.toggleSound();
-    saveSoundPreference(gameState.soundEnabled);
-    syncSoundButtonUI(elements.soundToggle, gameState.soundEnabled);
-    if (gameState.soundEnabled) {
+    game.reset();
+    result = null;
+    refresh();
+  };
+  byId("undo").onclick = () => {
+    if (game.undo()) {
       sounds.click();
+      refresh();
+    }
+  };
+  byId("hint").onclick = hint;
+  byId("soundToggle").onclick = toggleSound;
+  document.addEventListener("keydown", event => {
+    if (event.ctrlKey || event.altKey || event.metaKey || event.repeat ||
+        event.target.matches("select, input") || document.querySelector("dialog[open]")) return;
+    const key = event.key.toLowerCase();
+    if (key === "m") toggleSound();
+    if (key === "escape" && byId("home").hidden) return home();
+    if (!playing()) return;
+    if (game.layout.size === 3 && /^[1-9]$/.test(key)) choose(Number(key)-1);
+    if (key === "h") hint();
+    if (key === "u") byId("undo").click();
+    const target = cells.indexOf(event.target);
+    if (target >= 0 && event.key.startsWith("Arrow")) {
+      event.preventDefault();
+      cells[adjacentCell(game.layout, target, event.key)].focus();
     }
   });
 }
 
-document.addEventListener("DOMContentLoaded", () => {
-  try {
-    elements = getDOMElements();
-    validateDOMElements(elements);
-    setupEventListeners();
+function redrawMatch() {
+  if (playing()) render(stats.getSessionStats(), result);
+}
 
-    const savedSoundPref = loadSoundPreference();
-    gameState.soundEnabled = savedSoundPref;
-    syncSoundButtonUI(elements.soundToggle, savedSoundPref);
-
-    const savedDifficulty = loadDifficultyPreference();
-    if (savedDifficulty) {
-      gameState.setDifficulty(savedDifficulty);
-    }
-  } catch (error) {
-    console.error("Failed to initialize game:", error);
-    alert("Failed to load the game. Please refresh the page.");
+function wirePanels() {
+  for (const dialog of document.querySelectorAll("dialog")) {
+    dialog.addEventListener("close", scheduleCPU);
+    dialog.addEventListener("click", event => {
+      if (event.target !== dialog) return;
+      const box = dialog.getBoundingClientRect();
+      if (event.clientX < box.left || event.clientX > box.right ||
+          event.clientY < box.top || event.clientY > box.bottom) dialog.close();
+    });
   }
-});
+  byId("close").onclick = () => byId("panel").close();
+  byId("level").onclick = byId("trophies").onclick = () => {
+    sounds.click();
+    openRewards(currentProgress());
+  };
+  byId("names").onclick = byId("settingsBtn").onclick = () => {
+    sounds.click();
+    openSettings(names, skin, rankOf(progress));
+  };
+  byId("settings").onsubmit = event => {
+    event.preventDefault();
+    names.X = sanitizePlayerName(byId("nameX").value);
+    names.O = sanitizePlayerName(byId("nameO").value);
+    savePlayerNames(names.X, names.O);
+    assignNames();
+    if (byId("reduce").checked !== document.body.classList.contains("still")) reduced = byId("reduce").checked;
+    game.soundEnabled = byId("sound").checked;
+    if (!game.soundEnabled) sounds.mute();
+    skin = Number(byId("skin").value);
+    syncSettings();
+    byId("panel").close();
+    redrawMatch();
+    sounds.click();
+  };
+  byId("statsBtn").onclick = () => {
+    sounds.click();
+    renderStats();
+    showPanel("stats", "Statistics");
+  };
+  byId("resetStats").onclick = () => confirmAction("Reset scores?",
+    "Clear this session’s scores and draws. All-time stats, history and XP will stay.", "Reset", () => {
+      stats.resetSessionStats();
+      renderStats();
+      redrawMatch();
+    });
+  byId("clear").onclick = () => confirmAction("Clear history?",
+    "Delete recent games from this browser. Scores and XP will stay.", "Clear", () => {
+      history.clearHistory();
+      renderStats();
+    });
+  byId("export").onclick = () => {
+    if (!history.downloadHistoryAsJSON()) byId("export").textContent = "Export failed. Retry";
+  };
+}
+
+restoreRound(game, unlockedLevel(progress));
+assignNames();
+initArt();
+applySettings(reduced, skin);
+showLevel(progress);
+wireControls();
+wirePanels();
+showHome(progress, game);

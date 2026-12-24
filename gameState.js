@@ -1,84 +1,49 @@
-// Manages the current state of the game
-
-import { GAME_CONFIG, GAME_MODES, AI_CONFIG } from "./config.js";
+import { GAME_MODES, LEVELS } from "./config.js";
 
 class GameState {
   constructor() {
-    this.board = Array(GAME_CONFIG.BOARD_SIZE).fill("");
-    this.currentPlayer = GAME_CONFIG.INITIAL_PLAYER;
-    this.isGameActive = false;
     this.soundEnabled = true;
-    this.playerNameX = "Player X";
-    this.playerNameO = "Player O";
-    this.gameMode = null;
-    this.aiDifficulty = null;
+    this.playerNameX = "You";
+    this.playerNameO = "CPU";
+    this.gameMode = GAME_MODES.AI;
+    this.layout = LEVELS[0];
+    this.reset();
   }
 
-  resetBoard() {
-    this.board = Array(GAME_CONFIG.BOARD_SIZE).fill("");
+  reset(layout = this.layout, mode = this.gameMode) {
+    this.layout = layout;
+    this.gameMode = mode;
+    this.board = layout.initial.slice();
+    this.moves = [];
+    this.usedHint = false;
+    this.usedUndo = false;
+    this.currentPlayer = "X";
+    this.isGameActive = true;
   }
 
   makeMove(index) {
-    if (this.board[index] !== "" || !this.isGameActive) {
-      return false;
-    }
+    if (!Number.isInteger(index) || this.board[index] !== "" || !this.isGameActive) return false;
     this.board[index] = this.currentPlayer;
+    this.moves.push(index);
     return true;
   }
 
   switchPlayer() {
-    this.currentPlayer =
-      this.currentPlayer === GAME_CONFIG.PLAYERS.X
-        ? GAME_CONFIG.PLAYERS.O
-        : GAME_CONFIG.PLAYERS.X;
-  }
-
-  isCellEmpty(index) {
-    return this.board[index] === "";
-  }
-
-  isBoardFull() {
-    return this.board.every((cell) => cell !== "");
-  }
-
-  startGame() {
-    this.isGameActive = true;
-    this.currentPlayer = GAME_CONFIG.INITIAL_PLAYER;
-  }
-
-  endGame() {
-    this.isGameActive = false;
-  }
-
-  toggleSound() {
-    this.soundEnabled = !this.soundEnabled;
-  }
-
-  setDifficulty(difficulty) {
-    this.aiDifficulty = difficulty;
-  }
-
-  setGameMode(mode) {
-    this.gameMode = mode;
-    if (mode === GAME_MODES.AI) {
-      // this.aiDifficulty = AI_CONFIG.DIFFICULTY;
-    } else {
-      // this.aiDifficulty = null;
-    }
+    this.currentPlayer = this.currentPlayer === "X" ? "O" : "X";
   }
 
   isAiTurn() {
-    return (
-      this.gameMode === GAME_MODES.AI &&
-      this.currentPlayer === GAME_CONFIG.PLAYERS.O &&
-      this.isGameActive
-    );
+    return this.gameMode === GAME_MODES.AI && this.currentPlayer === "O" && this.isGameActive;
   }
 
-  reset() {
-    this.resetBoard();
-    this.currentPlayer = GAME_CONFIG.INITIAL_PLAYER;
-    this.isGameActive = true;
+  undo() {
+    if (!this.moves.length || !this.isGameActive) return false;
+    do {
+      this.board[this.moves.pop()] = "";
+      this.switchPlayer();
+    } while (this.moves.length && this.isAiTurn());
+    this.usedUndo = true;
+    return true;
   }
 }
 

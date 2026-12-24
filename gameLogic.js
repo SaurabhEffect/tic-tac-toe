@@ -1,29 +1,33 @@
-// Contains core game logic including win detection and game flow
+import { LEVELS } from "./config.js";
 
-import { WINNING_COMBINATIONS, RESULT_TYPES } from "./config.js";
-import { gameState } from "./gameState.js";
-
-export function checkGameResult() {
-  for (const combination of WINNING_COMBINATIONS) {
-    const [a, b, c] = combination;
-    if (
-      gameState.board[a] &&
-      gameState.board[a] === gameState.board[b] &&
-      gameState.board[a] === gameState.board[c]
-    ) {
-      return {
-        type: RESULT_TYPES.WIN,
-        player: gameState.board[a],
-        combination: combination,
-      };
+export function checkGameResult(board, layout = LEVELS[0]) {
+  for (const combination of layout.lines) {
+    const player = board[combination[0]];
+    if (player && combination.every(i => board[i] === player)) {
+      return { type:"win", player, combination };
     }
   }
-  if (gameState.isBoardFull()) {
-    return { type: RESULT_TYPES.DRAW };
-  }
-  return null;
+  return board.includes("") ? null : {type:"draw"};
 }
 
-export function isValidMove(index) {
-  return gameState.isCellEmpty(index) && gameState.isGameActive;
+export function replayMoves(layout, moves) {
+  if (!Array.isArray(moves) || moves.length > layout.initial.length) return null;
+  const board = layout.initial.slice();
+  let result = null;
+  for (const [step, i] of moves.entries()) {
+    if (result || !Number.isInteger(i) || board[i] !== "") return null;
+    board[i] = step % 2 ? "O" : "X";
+    result = checkGameResult(board, layout);
+  }
+  return { board, result };
+}
+
+export function adjacentCell(layout, index, key) {
+  const delta = {ArrowUp:-layout.size, ArrowDown:layout.size, ArrowLeft:-1, ArrowRight:1}[key];
+  if (!delta) return index;
+  const count = layout.initial.length;
+  do {
+    index = (index + delta + count) % count;
+  } while (layout.initial[index] === null);
+  return index;
 }

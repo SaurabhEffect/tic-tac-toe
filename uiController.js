@@ -1,157 +1,214 @@
-// UI Controller Module: Handles all UI updates and DOM manipulations
+import { gameState as game } from "./gameState.js";
+import { byId, players, board, cells } from "./domElements.js";
+import { icon, drawLogo } from "./pixelArt.js";
+import { setupLandscape } from "./landscape.js";
+import { initCharacters } from "./characters.js";
+import { rankOf } from "./progression.js";
+import { LEVELS, goldRule, localName, objective, positionLabel, WORLD_SIZE, WORLDS } from "./config.js";
+import { starRow } from "./menu.js";
 
-import { CSS_CLASSES, MESSAGES, GAME_MODES } from "./config.js";
-import { gameState } from "./gameState.js";
+let characters;
+let toastTimer, rewardTimer;
+const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+const panel = byId("panel");
 
-const CELL_POSITIONS = [
-  "Row 1, column 1",
-  "Row 1, column 2",
-  "Row 1, column 3",
-  "Row 2, column 1",
-  "Row 2, column 2",
-  "Row 2, column 3",
-  "Row 3, column 1",
-  "Row 3, column 2",
-  "Row 3, column 3",
-];
-
-function cellPosition(index) {
-  return CELL_POSITIONS[index] || `Cell ${index + 1}`;
+export function initArt() {
+  setupLandscape();
+  drawLogo();
+  document.querySelectorAll("[data-icon]").forEach(el => icon(el, el.dataset.icon));
+  document.querySelector('link[rel="icon"]').href = byId("level").querySelector("canvas").toDataURL();
+  characters = initCharacters();
 }
 
-export function updateCurrentPlayerDisplay(elements) {
-  elements.currentPlayerDisplay.textContent = gameState.currentPlayer;
+export function applySettings(reduced, skin) {
+  const update = () => document.body.classList.toggle("still", reduced ?? motion.matches);
+  motion.onchange = update;
+  update();
+  characters.setSkin(skin);
+  icon(byId("soundToggle").firstElementChild, game.soundEnabled ? "sound" : "muted");
+  byId("soundToggle").setAttribute("aria-pressed", game.soundEnabled);
+  byId("soundToggle").title = game.soundEnabled ? "Mute sound (M)" : "Enable sound (M)";
 }
 
-export function updateCellUI(cell, index) {
-  const player = gameState.currentPlayer;
-  cell.textContent = player;
-  cell.dataset.player = player;
-  cell.classList.add(CSS_CLASSES.TAKEN);
-  cell.disabled = true;
-  cell.setAttribute("aria-label", `${cellPosition(index)}, ${player}`);
+export function syncControls() {
+  const solo = game.gameMode === "ai";
+  document.body.dataset.world = solo ? game.layout.world : 0;
+  byId("match").classList.toggle("local", !solo);
+  byId("modeLabel").textContent = solo ? "VS CPU" : "In person";
+  icon(byId("modeIcon"), solo ? "cpu" : "players");
+  byId("boardLabel").textContent = solo ? "Level " + game.layout.number : localName(game.layout);
+  byId("changeBoard").title = solo ? "Campaign levels" : "Change difficulty";
+  byId("objective").textContent = objective(game.layout);
+  const rule = goldRule(game.layout);
+  byId("goldKey").hidden = !rule;
+  byId("goldKey").classList.toggle("pair", game.layout.goldRequired === 2);
+  byId("rulesBtn").title = rule ? rule + " · How to play" : "How to play";
+  byId("rulesBtn").setAttribute("aria-label", objective(game.layout) + ". " + byId("rulesBtn").title);
 }
 
-export function highlightWinningCells(combination, cells) {
-  combination.forEach((index) => {
-    cells[index].classList.add(CSS_CLASSES.WINNER);
-  });
+export function showLevel(progress) {
+  byId("levelNumber").textContent = "Rank " + rankOf(progress);
+  byId("xp").textContent = progress.xp % 100 + "/100 XP";
+  byId("progress").style.width = progress.xp % 100 + "%";
 }
 
-export function displayStatus(elements, message) {
-  elements.gameStatus.textContent = message;
-}
-
-export function showEndGameButtons(elements) {
-  elements.endGameButtons.classList.remove(CSS_CLASSES.HIDDEN);
-}
-
-export function hideEndGameButtons(elements) {
-  elements.endGameButtons.classList.add(CSS_CLASSES.HIDDEN);
-}
-
-export function switchScreen(hideScreen, showScreen) {
-  hideScreen.classList.remove(CSS_CLASSES.ACTIVE);
-  showScreen.classList.add(CSS_CLASSES.ACTIVE);
-}
-
-export function resetCellsUI(cells) {
-  cells.forEach((cell, index) => {
-    cell.textContent = "";
-    cell.classList.remove(CSS_CLASSES.TAKEN, CSS_CLASSES.WINNER);
-    delete cell.dataset.player;
-    cell.disabled = false;
-    cell.setAttribute("aria-label", `${cellPosition(index)}, empty`);
-  });
-}
-
-export function disableAllCells(cells) {
-  cells.forEach((cell) => {
-    cell.disabled = true;
-  });
-}
-
-export function clearStatus(elements) {
-  elements.gameStatus.textContent = "";
-  elements.gameStatus.classList.remove("result");
-}
-
-export function displayWinResult(result, elements) {
-  highlightWinningCells(result.combination, elements.cells);
-  displayStatus(elements, MESSAGES.WIN(result.player));
-}
-
-export function displayDrawResult(elements) {
-  displayStatus(elements, MESSAGES.DRAW);
-}
-
-export function syncSoundButtonUI(soundToggle, enabled) {
-  soundToggle.classList.toggle(CSS_CLASSES.MUTED, !enabled);
-  soundToggle.setAttribute("aria-pressed", String(Boolean(enabled)));
-  soundToggle.setAttribute(
-    "aria-label",
-    enabled ? "Turn sound off" : "Turn sound on"
-  );
-}
-
-export function syncModeControl(elements, state) {
-  const isAi = state.gameMode === GAME_MODES.AI;
-  elements.modeSwitcher.value = isAi
-    ? GAME_MODES.AI
-    : GAME_MODES.TWO_PLAYER;
-  const tag = elements.difficultyTag;
-  tag.textContent = "";
-
-  if (!isAi || !state.aiDifficulty) {
-    tag.classList.add(CSS_CLASSES.HIDDEN);
-    return;
+function status(result) {
+  const turn = game.currentPlayer;
+  const solo = game.gameMode === "ai";
+  const fullName = game["playerName" + turn];
+  const name = [...fullName].length > 8 ? [...fullName].slice(0,7).join("") + "…" : fullName;
+  const label = byId("turnText");
+  const marker = byId("turnMark");
+  marker.hidden = result?.type === "draw";
+  icon(marker, turn);
+  label.parentElement.classList.toggle("thinking", game.isAiTurn());
+  const won = solo && result?.player === "X";
+  const final = game.layout.number === LEVELS.length;
+  byId("earnedStars").hidden = !won;
+  if (won) {
+    label.textContent = final ? "All clear!" : "Level clear!";
+    starRow(byId("earnedStars"),result.stars);
+  } else if (result) {
+    label.textContent = !result.player ? "Draw!" : name + " wins!";
+  } else {
+    label.textContent = solo ? game.isAiTurn() ? "CPU thinking..." : "Your turn" : name + "’s turn";
   }
-
-  const label =
-    state.aiDifficulty.charAt(0).toUpperCase() + state.aiDifficulty.slice(1);
-  const prefix = document.createElement("span");
-  prefix.className = "sr-only";
-  prefix.textContent = "Computer difficulty: ";
-  const value = document.createElement("span");
-  value.textContent = label;
-  tag.append(prefix, value);
-  tag.classList.remove(CSS_CLASSES.HIDDEN);
+  const button = byId("restart");
+  const action = !result ? "Restart" : !solo ? "Play again" : !won ? "Retry" : final ? "Levels" : "Next level";
+  button.lastElementChild.textContent = action;
+  icon(button.firstElementChild, won ? "play" : "restart");
+  label.title = label.textContent.replace(name, () => fullName);
 }
 
-export function updateCurrentPlayerDisplayWithName(elements, state) {
-  const displayName =
-    state.currentPlayer === "X" ? state.playerNameX : state.playerNameO;
-  elements.currentPlayerDisplay.textContent = displayName;
+export function render(scores, result, lastMove) {
+  byId("message").hidden = true;
+  characters.setOutcome(result?.player || result?.type, game.gameMode !== "ai");
+  status(result);
+  const locked = game.isAiTurn() || !game.isGameActive;
+  for (const [mark, player] of Object.entries(players)) {
+    player.classList.toggle("active", !result && game.currentPlayer === mark);
+    const label = player.querySelector(".name");
+    label.title = game["playerName" + mark];
+    label.textContent = label.title === "Player " + mark ? (mark === "X" ? "P1" : "P2") : label.title;
+    label.classList.toggle("compact", label.textContent.length > 4);
+    const points = mark === "X" ? scores.sessionWins : scores.sessionLosses;
+    player.querySelector("strong").textContent = points;
+    player.setAttribute("aria-label", label.title + " (" + mark + "), " + points + " wins");
+  }
+  cells.forEach((cell,i) => {
+    const mark = game.board[i];
+    if (mark === null) return;
+    const image = cell.firstElementChild;
+    const preview = mark || game.currentPlayer;
+    if (image.dataset.icon !== preview) icon(image, preview);
+    cell.classList.toggle("empty", !mark);
+    cell.classList.toggle("placed", i === lastMove);
+    cell.classList.toggle("winner", Boolean(result?.combination?.includes(i)));
+    cell.classList.remove("hinted");
+    cell.setAttribute("aria-disabled", locked || Boolean(mark));
+    const gold = game.layout.gold.includes(i) ? ", gold tile" : "";
+    cell.setAttribute("aria-label", positionLabel(i,game.layout) + gold + ", " + (mark || "empty"));
+  });
+  board.parentElement.classList.toggle("finished", Boolean(result?.player));
+  byId("undo").disabled = !game.isGameActive || !game.moves.length;
+  byId("hint").disabled = locked;
+  if (!result) {
+    byId("reward").hidden = true;
+    byId("particles").replaceChildren();
+  }
 }
 
-export function showPlayerModal(elements) {
-  elements.playerModal.classList.remove("hidden");
-  elements.playerModal.classList.add("active");
+function animate(node, frames, duration) {
+  if (!document.body.classList.contains("still")) {
+    node.animate(frames, {duration, easing: "ease-out"});
+  }
 }
 
-export function hidePlayerModal(elements) {
-  elements.playerModal.classList.remove("active");
-  elements.playerModal.classList.add("hidden");
+export function react(mark) {
+  animate(players[mark].querySelector(".hero"), [
+    {transform: "translateY(0)"}, {transform: "translateY(-12%) rotate(-4deg)"}, {transform: "translateY(0)"},
+  ], 310);
 }
 
-export function clearPlayerNameInputs(elements) {
-  elements.playerXNameInput.value = "";
-  elements.playerONameInput.value = "";
+function confetti() {
+  if (document.body.classList.contains("still")) return;
+  const layer = byId("particles");
+  const bounds = board.getBoundingClientRect();
+  const colors = ["#ffdd55","#56f1d6","#ff83aa","#ebdfff","#b68aff"];
+  for (let i=0; i<64; i++) {
+    const part = document.createElement("i");
+    const x = (Math.random()-.5)*Math.min(innerWidth,960);
+    const y = 100 + Math.random()*bounds.height*.58;
+    const spin = Math.floor(Math.random()*450);
+    part.style.cssText = "width:7px;height:10px;background:" + colors[i%colors.length] + ";left:" +
+      (bounds.left + bounds.width/2) + "px;top:" + (bounds.top + bounds.height*.6) + "px";
+    layer.append(part);
+    const frames = Array.from({length:21}, (_,step) => {
+      const t=step/20;
+      return { transform: `translate(${x*t}px,${y*4*t*(t-1)+400*t*t*t}px) rotate(${spin*t}deg)`, opacity: Math.min(1, (1-t)*4) };
+    });
+    part.animate(frames, 900+Math.random()*800).onfinish = () => part.remove();
+  }
 }
 
-export function setPlayerNameInputs(elements, names) {
-  elements.playerXNameInput.value = names.X;
-  elements.playerONameInput.value = names.O;
+export function finishEffects(result, reward, progress) {
+  const {player, combination} = result;
+  if (player) {
+    const line = byId("strike").firstElementChild;
+    // Use tile centers in the SVG's 300-unit viewBox. Runs can start or
+    // end inside a board, and gaps between tiles vary by board size.
+    const start = cells[combination[0]];
+    const end = cells[combination.at(-1)];
+    for (const [n, tile, sign] of [[1,start,-1], [2,end,1]]) {
+      const dx = Math.sign(end.offsetLeft - start.offsetLeft);
+      const dy = Math.sign(end.offsetTop - start.offsetTop);
+      const x = tile.offsetLeft + tile.offsetWidth * (.5 + sign*dx*.24);
+      const y = tile.offsetTop + tile.offsetHeight * (.47 + sign*dy*.24);
+      line.setAttribute("x"+n, 300*x/board.clientWidth);
+      line.setAttribute("y"+n, 300*y/board.clientHeight);
+    }
+    const winner = players[player];
+    animate(winner.querySelector("strong"), [{scale:1},{scale:1.6},{scale:1}], 540);
+    animate(winner.querySelector(".hero"), [0,-19,0,-11,0].map(y => ({transform: "translateY("+y+"%)"})), 760);
+    const loser = players[player === "X" ? "O" : "X"];
+    animate(loser.querySelector(".hero"), [0,5,-5,4,-3,0].map(x => ({transform:"translateX("+x+"%)"})), 500);
+    if (player === "X" || game.gameMode !== "ai") confetti();
+  }
+  const label = byId("reward");
+  const bonus = reward.firstClear && game.layout.number === LEVELS.length ? "Campaign complete!" :
+    reward.firstClear && game.layout.number % WORLD_SIZE === 0 ? WORLDS[game.layout.world+1] + " unlocked!" :
+    reward.firstClear ? "Level " + (game.layout.number+1) + " unlocked!" :
+    reward.rankUp ? "Rank " + rankOf(progress) + "!" :
+    reward.completed.length ? "Quest complete!" : reward.unlocked.length ? "Badge earned!" : "";
+  if (bonus) animate(byId("trophies").firstElementChild,
+    [{transform:"scale(1)"}, {transform:"scale(1.4) rotate(-12deg)"}, {transform:"scale(1)"}], 620);
+  label.textContent = "+" + reward.points + " XP" + (bonus ? "  •  " + bonus : "");
+  label.hidden = false;
+  clearTimeout(rewardTimer);
+  rewardTimer = setTimeout(() => { label.hidden = true; }, 2300);
 }
 
-export function preparePlayerModalForAI(elements) {
-  elements.playerXNameInput.placeholder = "Enter Your Name";
-  elements.playerONameInput.value = "Computer";
-  elements.playerONameInput.disabled = true;
+export function toast(text) {
+  const box = byId("message");
+  box.textContent = text;
+  box.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { box.hidden = true; }, 1900);
 }
 
-export function preparePlayerModalForTwoPlayer(elements) {
-  elements.playerXNameInput.placeholder = "Player X";
-  elements.playerONameInput.value = "";
-  elements.playerONameInput.disabled = false;
+export function showPanel(id, title) {
+  for (const child of panel.querySelector(".scroll").children) child.hidden = child.id !== id;
+  byId("heading").textContent = title;
+  panel.showModal();
+  panel.scrollTop = 0;
+}
+
+export function confirmAction(question, detail, action, proceed) {
+  const dialog = byId("confirm");
+  byId("question").textContent = question;
+  byId("detail").textContent = detail;
+  byId("accept").textContent = action;
+  dialog.returnValue = "";
+  dialog.onclose = () => { if (dialog.returnValue === "ok") proceed(); };
+  dialog.showModal();
 }
